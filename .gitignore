@@ -35,3 +35,7 @@ obj/
 # MySQL temporary files
 **/MySql/Data/#innodb_temp/
 
+
+# ReCash required distribution file
+!**/Pth_data/recash.key
+
