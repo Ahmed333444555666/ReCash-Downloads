@@ -2,13 +2,12 @@ name: Build MySQL-Full
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'MySQL-Full/**'
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-mysql-full
@@ -19,38 +18,91 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Build ZIP
+      - name: Detect package changes
+        id: changes
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BEFORE" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" HEAD -- \
+            "MySQL-Full/" \
+            ".github/workflows/mysql-full.yml"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build ZIP package
+        if: steps.changes.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
 
-          test -n "$(find "MySQL-Full" -type f -iname 'ReCash.exe' -print -quit)"
+          test -d "MySQL-Full"
+
+          test -n "$(find "MySQL-Full" \
+            -type f -iname 'ReCash.exe' -print -quit)"
 
           cd "MySQL-Full"
+
           zip -qr "$RUNNER_TEMP/ReCash-MySQL.zip" .
+
           unzip -tq "$RUNNER_TEMP/ReCash-MySQL.zip"
 
           sha256sum "$RUNNER_TEMP/ReCash-MySQL.zip"
 
-      - name: Publish package
+      - name: Publish to public repository
+        if: steps.changes.outputs.changed == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           set -euo pipefail
 
-          if gh release view "mysql-full" >/dev/null 2>&1; then
-            gh release upload "mysql-full" \
-              "$RUNNER_TEMP/ReCash-MySQL.zip" --clobber
+          REPO="Ahmed333444555666/ReCash-Releases"
+          TAG="mysql-full"
+          ZIP="$RUNNER_TEMP/ReCash-MySQL.zip"
+
+          test -n "$GH_TOKEN"
+          test -f "$ZIP"
+
+          if gh release view "$TAG" \
+            --repo "$REPO" >/dev/null 2>&1; then
+
+            gh release upload "$TAG" "$ZIP" \
+              --repo "$REPO" \
+              --clobber
+
           else
-            gh release create "mysql-full" \
-              "$RUNNER_TEMP/ReCash-MySQL.zip" \
+
+            gh release create "$TAG" "$ZIP" \
+              --repo "$REPO" \
               --title "MySQL-Full" \
-              --notes "ReCash application download" \
+              --notes "Official ReCash download" \
               --latest=false
+
           fi
 
-          gh release view "mysql-full" --json assets
+          gh release view "$TAG" \
+            --repo "$REPO" \
+            --json assets
+
+          echo "Package published successfully."
+
+      - name: No package changes
+        if: steps.changes.outputs.changed == 'false'
+        run: echo "Package unchanged. Publishing skipped."

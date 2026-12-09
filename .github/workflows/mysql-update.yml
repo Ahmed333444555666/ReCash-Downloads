@@ -2,13 +2,12 @@ name: Build MySQL-Update
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'MySQL-Update/**'
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-mysql-update
@@ -19,38 +18,91 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Build ZIP
+      - name: Detect package changes
+        id: changes
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BEFORE" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" HEAD -- \
+            "MySQL-Update/" \
+            ".github/workflows/mysql-update.yml"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build ZIP package
+        if: steps.changes.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
 
-          test -n "$(find "MySQL-Update" -type f -iname 'ReCash.exe' -print -quit)"
+          test -d "MySQL-Update"
+
+          test -n "$(find "MySQL-Update" \
+            -type f -iname 'ReCash.exe' -print -quit)"
 
           cd "MySQL-Update"
+
           zip -qr "$RUNNER_TEMP/ReCash-MySQL-Update.zip" .
+
           unzip -tq "$RUNNER_TEMP/ReCash-MySQL-Update.zip"
 
           sha256sum "$RUNNER_TEMP/ReCash-MySQL-Update.zip"
 
-      - name: Publish package
+      - name: Publish to public repository
+        if: steps.changes.outputs.changed == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           set -euo pipefail
 
-          if gh release view "mysql-update" >/dev/null 2>&1; then
-            gh release upload "mysql-update" \
-              "$RUNNER_TEMP/ReCash-MySQL-Update.zip" --clobber
+          REPO="Ahmed333444555666/ReCash-Releases"
+          TAG="mysql-update"
+          ZIP="$RUNNER_TEMP/ReCash-MySQL-Update.zip"
+
+          test -n "$GH_TOKEN"
+          test -f "$ZIP"
+
+          if gh release view "$TAG" \
+            --repo "$REPO" >/dev/null 2>&1; then
+
+            gh release upload "$TAG" "$ZIP" \
+              --repo "$REPO" \
+              --clobber
+
           else
-            gh release create "mysql-update" \
-              "$RUNNER_TEMP/ReCash-MySQL-Update.zip" \
+
+            gh release create "$TAG" "$ZIP" \
+              --repo "$REPO" \
               --title "MySQL-Update" \
-              --notes "ReCash application download" \
+              --notes "Official ReCash download" \
               --latest=false
+
           fi
 
-          gh release view "mysql-update" --json assets
+          gh release view "$TAG" \
+            --repo "$REPO" \
+            --json assets
+
+          echo "Package published successfully."
+
+      - name: No package changes
+        if: steps.changes.outputs.changed == 'false'
+        run: echo "Package unchanged. Publishing skipped."
