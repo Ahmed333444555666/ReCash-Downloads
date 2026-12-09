@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -f "MySQL-Update/ReCash.exe"
+          test -n "$(find "MySQL-Update" -type f -iname 'ReCash.exe' -print -quit)"
 
           cd "MySQL-Update"
           zip -qr "$RUNNER_TEMP/ReCash-MySQL-Update.zip" .
