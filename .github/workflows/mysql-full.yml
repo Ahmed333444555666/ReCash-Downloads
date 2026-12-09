@@ -1,0 +1,56 @@
+name: Build MySQL-Full
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'MySQL-Full/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-mysql-full
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f "MySQL-Full/ReCash.exe"
+
+          cd "MySQL-Full"
+          zip -qr "$RUNNER_TEMP/ReCash-MySQL.zip" .
+          unzip -tq "$RUNNER_TEMP/ReCash-MySQL.zip"
+
+          sha256sum "$RUNNER_TEMP/ReCash-MySQL.zip"
+
+      - name: Publish package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "mysql-full" >/dev/null 2>&1; then
+            gh release upload "mysql-full" \
+              "$RUNNER_TEMP/ReCash-MySQL.zip" --clobber
+          else
+            gh release create "mysql-full" \
+              "$RUNNER_TEMP/ReCash-MySQL.zip" \
+              --title "MySQL-Full" \
+              --notes "ReCash application download" \
+              --latest=false
+          fi
+
+          gh release view "mysql-full" --json assets

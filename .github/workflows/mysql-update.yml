@@ -1,0 +1,56 @@
+name: Build MySQL-Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'MySQL-Update/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-mysql-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f "MySQL-Update/ReCash.exe"
+
+          cd "MySQL-Update"
+          zip -qr "$RUNNER_TEMP/ReCash-MySQL-Update.zip" .
+          unzip -tq "$RUNNER_TEMP/ReCash-MySQL-Update.zip"
+
+          sha256sum "$RUNNER_TEMP/ReCash-MySQL-Update.zip"
+
+      - name: Publish package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "mysql-update" >/dev/null 2>&1; then
+            gh release upload "mysql-update" \
+              "$RUNNER_TEMP/ReCash-MySQL-Update.zip" --clobber
+          else
+            gh release create "mysql-update" \
+              "$RUNNER_TEMP/ReCash-MySQL-Update.zip" \
+              --title "MySQL-Update" \
+              --notes "ReCash application download" \
+              --latest=false
+          fi
+
+          gh release view "mysql-update" --json assets

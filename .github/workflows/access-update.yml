@@ -1,0 +1,56 @@
+name: Build Access-Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Access-Update/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-access-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f "Access-Update/ReCash.exe"
+
+          cd "Access-Update"
+          zip -qr "$RUNNER_TEMP/ReCash-Access-Update.zip" .
+          unzip -tq "$RUNNER_TEMP/ReCash-Access-Update.zip"
+
+          sha256sum "$RUNNER_TEMP/ReCash-Access-Update.zip"
+
+      - name: Publish package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "access-update" >/dev/null 2>&1; then
+            gh release upload "access-update" \
+              "$RUNNER_TEMP/ReCash-Access-Update.zip" --clobber
+          else
+            gh release create "access-update" \
+              "$RUNNER_TEMP/ReCash-Access-Update.zip" \
+              --title "Access-Update" \
+              --notes "ReCash application download" \
+              --latest=false
+          fi
+
+          gh release view "access-update" --json assets

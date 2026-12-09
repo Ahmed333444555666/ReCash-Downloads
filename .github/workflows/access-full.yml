@@ -1,0 +1,56 @@
+name: Build Access-Full
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Access-Full/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-access-full
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f "Access-Full/ReCash.exe"
+
+          cd "Access-Full"
+          zip -qr "$RUNNER_TEMP/ReCash-Access.zip" .
+          unzip -tq "$RUNNER_TEMP/ReCash-Access.zip"
+
+          sha256sum "$RUNNER_TEMP/ReCash-Access.zip"
+
+      - name: Publish package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "access-full" >/dev/null 2>&1; then
+            gh release upload "access-full" \
+              "$RUNNER_TEMP/ReCash-Access.zip" --clobber
+          else
+            gh release create "access-full" \
+              "$RUNNER_TEMP/ReCash-Access.zip" \
+              --title "Access-Full" \
+              --notes "ReCash application download" \
+              --latest=false
+          fi
+
+          gh release view "access-full" --json assets
